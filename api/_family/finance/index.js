@@ -20,7 +20,9 @@
 //   GET    fin-review                   -> transactions waiting for a look
 //   POST   fin-tx-edit {edits, rule?}   -> recategorize, note, hide, mark reviewed
 //   POST   fin-tx {...}                 -> add a transaction to a hand-kept account
-//   DELETE fin-tx&id=&month=            -> delete a hand-added transaction
+//   DELETE fin-tx&id=&month=            -> delete a hand-added or imported transaction
+//   POST   fin-statement-read (file body) -> a CSV or PDF statement's transactions (nothing saved)
+//   POST   fin-statement-import {acct, statements, setBalance} -> save reviewed statements into a hand-kept account
 //   GET    fin-export&from=&to=         -> CSV download
 //   GET    fin-reports&months=          -> up to 24 months summed up for the Reports tab
 //   POST   fin-budgets {budgets}        -> set monthly budgets ({ categoryId: cents | null })
@@ -53,6 +55,7 @@ import { setBudgets, saveGoal, deleteGoal, visibleGoals } from './plan.js';
 import { visibleCredit, saveCredit, deleteCredit, readScreenshot, readHistory, saveCreditHistory, MODELS, BUREAUS } from './credit.js';
 import { advice, askAdvice } from './advice.js';
 import { saveProfile } from './profile.js';
+import { readStatement, importStatements } from './statements.js';
 import { safeEqual } from '../session.js';
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
@@ -222,6 +225,12 @@ export async function financeRoute(request, url, user, r) {
 
     case 'POST fin-credit': return summary(user, viewer, await saveCredit(await body(request), viewer));
     case 'DELETE fin-credit': return summary(user, viewer, await deleteCredit(q('id'), viewer));
+    case 'POST fin-statement-read':
+      return readStatement(Buffer.from(await request.arrayBuffer()));
+    case 'POST fin-statement-import': {
+      const r = await importStatements(await body(request), await loadState(), viewer);
+      return { ...(await summary(user, viewer, r.state)), added: r.added, skipped: r.skipped };
+    }
     case 'POST fin-credit-read':
       return readScreenshot(Buffer.from(await request.arrayBuffer()), (request.headers.get('content-type') || '').split(';')[0]);
     case 'POST fin-credit-paste': return readHistory((await body(request)).text);

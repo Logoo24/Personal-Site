@@ -138,6 +138,7 @@
           '<button class="chip' + (f.review ? ' on' : '') + '" type="button" data-review>Review categories' + (Fin.data.toReview ? ' (' + Fin.data.toReview + ')' : '') + '</button>' +
           // Phones show just the icons (finance.css); the aria-labels name them.
           (manual.length ? '<button class="btn btn-ghost btn-sm" type="button" data-add-tx aria-label="Add a transaction">' + Hub.icons.plus + '<span class="fin-btn-text">Add</span></button>' : '') +
+          '<button class="btn btn-ghost btn-sm" type="button" data-import aria-label="Import statements">' + (Fin.icons && Fin.icons.upload || '') + '<span class="fin-btn-text">Import</span></button>' +
           '<button class="btn btn-ghost btn-sm" type="button" data-export aria-label="Export to a spreadsheet">' + DOWNLOAD + '<span class="fin-btn-text">Export</span></button>' +
         '</div>' +
       '</div>' +
@@ -162,7 +163,7 @@
       '<section class="fin-card fin-tx-card" data-list><p class="hub-loading">Loading transactions…</p></section>';
 
     if (!linked && !manual.length && !f.review) {
-      $('[data-list]', view).innerHTML = '<div class="fin-soon"><h2>No transactions yet</h2><p>Link a bank on the Accounts tab and its transactions show up here, sorted into categories.</p></div>';
+      $('[data-list]', view).innerHTML = '<div class="fin-soon"><h2>No transactions yet</h2><p>Link a bank on the Accounts tab and its transactions show up here, sorted into categories. For a card that can’t be linked, like Apple Card, use Import above.</p></div>';
       return;
     }
     (f.review ? loadReview() : load(month)).then(function (list) { draw(view, everyMonth && f.q.trim() ? everyMonth : list); })
@@ -243,11 +244,12 @@
         // review as looked at (so "it's right as it is" is just Done).
         '<div class="fin-drawer-actions"><button class="btn btn-primary btn-sm" type="submit">' + Hub.icons.check + 'Done</button>' +
           (trackable(t) ? '<button class="btn btn-ghost btn-sm" type="button" data-track-rc>' + Fin.icon('repeat') + 'Track as recurring</button>' : '') +
-          (String(t.id).indexOf('m_') === 0 ? '<button class="btn btn-danger btn-sm" type="button" data-del-tx>' + Hub.icons.trash + 'Delete</button>' : '') + '</div>' +
+          (/^(m|st)_/.test(String(t.id)) ? '<button class="btn btn-danger btn-sm" type="button" data-del-tx>' + Hub.icons.trash + 'Delete</button>' : '') + '</div>' +
       '</form>' +
       '<dl class="fin-facts">' +
         '<div><dt>On the statement</dt><dd>' + esc(t.raw || t.name) + '</dd></div>' +
-        (t.catSrc ? '<div><dt>Sorted by</dt><dd>' + esc({ plaid: 'Plaid', auto: 'Built-in rules', rule: 'Your rule', ai: 'Claude', user: 'You', learned: 'What you picked before' }[t.catSrc] || t.catSrc) + '</dd></div>' : '') +
+        (t.catSrc ? '<div><dt>Sorted by</dt><dd>' + esc({ plaid: 'Plaid', auto: 'Built-in rules', rule: 'Your rule', ai: 'Claude', user: 'You', learned: 'What you picked before', card: 'The card’s own category' }[t.catSrc] || t.catSrc) + '</dd></div>' : '') +
+        (t.src === 'statement' ? '<div><dt>From</dt><dd>An imported statement</dd></div>' : '') +
         (t.pair ? '<div><dt>Transfer</dt><dd>Matched with the same amount in another of your accounts</dd></div>' : '') +
       '</dl>');
     var form = $('[data-txform]', body), el = form.elements;
@@ -380,8 +382,9 @@
   document.addEventListener('click', function (e) {
     var view = $('#view');
     if (!view || !view.contains(e.target) || !Fin.at('transactions')) return;
-    var t = e.target.closest('[data-tx],[data-month-step],[data-review],[data-dir],[data-add-tx],[data-export],[data-ok],[data-filters],[data-search-all]');
+    var t = e.target.closest('[data-tx],[data-month-step],[data-review],[data-dir],[data-add-tx],[data-export],[data-ok],[data-filters],[data-search-all],[data-import]');
     if (!t) return;
+    if (t.hasAttribute('data-import')) return Fin.importStatements();
     if (t.hasAttribute('data-search-all')) return searchAll(view);
     if (t.hasAttribute('data-filters')) {
       filtersOpen = !filtersOpen;

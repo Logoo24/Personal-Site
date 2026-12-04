@@ -77,6 +77,26 @@ export function fillHistory(values) {
   }, emptySnapshots);
 }
 
+// A statement's closing balance (statements.js): rows [{ id, m, v, exact }].
+// It replaces whatever that month had for the account, since a statement is
+// better than a guess or a hand-kept balance nobody updated. exact (the
+// period ended on the month's last day) counts as recorded; otherwise it's
+// marked estimated, like a typed-in value.
+export function statementMonthEnds(rows) {
+  return updateSecure(SNAPSHOTS, snaps => {
+    const monthly = new Map((snaps.monthly || []).map(e => [e.m, { ...e, b: { ...e.b } }]));
+    for (const { id, m, v, exact } of rows) {
+      const e = monthly.get(m) || { m, b: {} };
+      let est = e.est === true ? Object.keys(e.b) : Array.isArray(e.est) ? e.est.slice() : [];
+      e.b[id] = v;
+      est = exact ? est.filter(x => x !== id) : est.includes(id) ? est : est.concat(id);
+      if (est.length) e.est = est; else delete e.est;
+      monthly.set(m, e);
+    }
+    snaps.monthly = [...monthly.values()].sort(byMonth);
+  }, emptySnapshots);
+}
+
 // rows: [{ id, m: 'YYYY-MM', v: cents | null }] for finished months in the
 // last three years. A value marks that account's month as typed in
 // (estimated); null clears it.

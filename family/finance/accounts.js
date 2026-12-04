@@ -256,6 +256,7 @@
       '<dl class="fin-facts">' + facts.map(function (f) { return '<div><dt>' + esc(f[0]) + '</dt><dd>' + Fin.amtText(f[1]) + '</dd></div>'; }).join('') + '</dl>' +
       (!manual && (a.type === 'investment' || a.type === 'retirement') ? '<div data-holdings><span class="fin-label">Holdings</span><p class="fin-muted">Loading…</p></div>' : '') +
       '<div class="fin-drawer-actions"><button class="btn btn-ghost btn-sm" type="button" data-edit>' + Hub.icons.edit + 'Edit details</button>' +
+        (manual && Fin.importStatements ? '<button class="btn btn-ghost btn-sm" type="button" data-import-st>' + (Fin.icons && Fin.icons.upload || '') + 'Import statements</button>' : '') +
         (manual ? '<button class="btn btn-danger btn-sm" type="button" data-delete>' + Hub.icons.trash + 'Delete</button>' : '') + '</div>');
 
     // Its month-ends (dashed where typed in) and today.
@@ -300,6 +301,8 @@
         .catch(function (err) { Hub.toast(err.message, true); btn.disabled = false; });
     });
     $('[data-edit]', body).addEventListener('click', function () { accountForm(a); });
+    var imp = $('[data-import-st]', body);
+    if (imp) imp.addEventListener('click', function () { Fin.closeDrawer(); Fin.importStatements(a.id); });
     var del = $('[data-delete]', body);
     if (del) del.addEventListener('click', function () {
       Hub.confirm({ title: 'Delete “' + nameOf(a) + '”?', danger: true, confirm: 'Delete',

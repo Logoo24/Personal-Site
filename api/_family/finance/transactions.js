@@ -4,7 +4,8 @@
 // spending) when its category's kind is "transfer" (data.js).
 //
 // Fields: id, acct, date, auth, amt, name, merchant, raw, cat,
-// catSrc (plaid | auto | rule | ai | user), pfc, pending, pendingId, pair
+// catSrc (plaid | auto | rule | ai | user | learned | card: the statement's
+// own category), src ('statement' when imported), pfc, pending, pendingId, pair
 // (the other half of a transfer between our own accounts), note, hidden,
 // reviewed (false = in the "Needs review" queue).
 
@@ -193,7 +194,8 @@ export async function addManual(input, state, viewer) {
 
 export async function deleteManual(id, month, state, viewer) {
   checkMonth(month);
-  if (!String(id).startsWith('m_')) throw fail(400, 'Only transactions added by hand can be deleted.');
+  // Hand-added (m_) or imported from a statement (st_, statements.js).
+  if (!/^(m|st)_/.test(String(id))) throw fail(400, 'Only transactions added by hand or imported can be deleted.');
   let removed = null;
   await updateMonth(month, txs => {
     const t = txs.find(x => x.id === id);
