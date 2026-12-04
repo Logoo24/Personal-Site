@@ -415,6 +415,9 @@ export async function saveDoc(input, user) {
     updatedAt: now, updatedBy: user.name,
     backupId: prev ? prev.backupId || null : null
   };
+  // A new item saved with no date (nothing typed, nothing read off the
+  // photo) is dated the day it was added. Edits leave an empty date alone.
+  if (!prev && !d.date) d.date = today();
   // Nobody said whether it needs a thank-you: decide once, and keep it.
   if (d.collection === 'cards' && d.needsThanks == null) d.needsThanks = needsThanks(d);
   await write(d);
