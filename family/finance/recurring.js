@@ -114,6 +114,24 @@
   }
   function row(r) { return '<li class="fin-rc-li">' + rowButton(r) + '</li>'; }
 
+  // Which list an item shows under, and the switch that moves it. A charge
+  // is a subscription or a bill and money in is income; only one added by
+  // hand can cross between the two.
+  var GROUPS = [['subscription', 'Subscriptions'], ['bill', 'Bills'], ['income', 'Income']];
+  function groupOf(r) { return r.dir === 'in' ? 'income' : r.kind === 'subscription' ? 'subscription' : 'bill'; }
+  function groupLabel(g) { return GROUPS.filter(function (x) { return x[0] === g; })[0][1]; }
+  function groupSwitch(r) {
+    var cur = groupOf(r), manual = r.status === 'manual';
+    var hint = r.status === 'detected' ? 'It goes in that list once you confirm it.'
+      : manual ? '' : r.dir === 'in' ? 'Money coming in always shows under Income.' : 'A charge can be a subscription or a bill.';
+    return '<div class="fin-rc-group"><span class="fin-label" id="rc-group-label">Shows under</span>' +
+      '<div class="fin-seg" role="group" aria-labelledby="rc-group-label">' + GROUPS.map(function (g) {
+        var can = manual || (g[0] === 'income') === (r.dir === 'in');
+        return '<button type="button" data-rc-group="' + g[0] + '"' + (g[0] === cur ? ' class="on" aria-pressed="true"' : ' aria-pressed="false"') + (can ? '' : ' disabled') + '>' + g[1] + '</button>';
+      }).join('') + '</div>' +
+      (hint ? '<span class="fin-muted fin-rc-group-hint">' + hint + '</span>' : '') + '</div>';
+  }
+
   // What the scan found and nobody has looked at yet. "Review and confirm"
   // opens the list: each with its amount and three answers. Until then
   // they're left out of the lists and totals below.
@@ -210,7 +228,7 @@
       section('Subscriptions', 'The same price on the same day. A price change shows at the top.', subs, sum(subs)) +
       section('Bills', 'Fixed ones, and ones that change from month to month.', bills, sum(bills), bills.some(function (r) { return r.variable; })) +
       section('Income', '', income, sum(income)) +
-      (items.length ? '<p class="fin-muted fin-rc-tip">Something missing? Tap one of its transactions and choose “Track as recurring”.</p>' : '') +
+      (items.length ? '<p class="fin-muted fin-rc-tip">In the wrong list? Tap it and change “Shows under”. Something missing? Tap one of its transactions and choose “Track as recurring”.</p>' : '') +
       (canceled.length ? '<details class="fin-card fin-hidden-accts"' + (again.length ? ' open' : '') + '><summary>Canceled (' + canceled.length + ')' + (notPaying ? ' · ' + Fin.amt(notPaying) + ' a month you’re no longer paying' : '') + '</summary><ul class="fin-accts">' + canceled.map(row).join('') + '</ul></details>' : '') +
       (stopped.length ? '<details class="fin-card fin-hidden-accts"><summary>' + stopped.length + (stopped.length === 1 ? ' seems' : ' seem') + ' to have stopped</summary><p class="fin-muted fin-rc-note">No charge lately. Open one to mark it canceled, or leave it: it comes back if it’s charged again.</p><ul class="fin-accts">' + stopped.map(row).join('') + '</ul></details>' : '') +
       (ignored.length ? '<details class="fin-card fin-hidden-accts"><summary>' + ignored.length + ' marked not recurring</summary><ul class="fin-accts">' + ignored.map(row).join('') + '</ul></details>' : '');
@@ -259,6 +277,7 @@
         '<div class="fin-kpi-value">' + amountHTML(r) + (month ? '<small class="fin-muted"> a month</small>' : '') + '</div>' +
         '<span class="fin-muted">' + esc(when(r, true)) + (month && r.low && r.high && r.high - r.low >= 500 ? ' · ' + money(r.low) + '–' + money(r.high) + ' most months' : '') +
           (!month && r.cadence !== 'monthly' ? ' · ' + Fin.amt(r.monthly) + ' a month' : '') + ' · ' + Fin.amt(r.monthly * 12) + ' a year</span></div>' +
+      groupSwitch(r) +
       (r.priceAlert ? '<div class="fin-rc-price"><span>' + priceText(r) + '</span><button class="btn btn-ghost btn-sm" type="button" data-rc-seen>Got it</button></div>' : '') +
       (r.chargedAgain ? '<div class="fin-rc-price"><span>Charged ' + Fin.amt(r.last || r.amount, { cents: true }) + ' on ' + esc(day(r.lastDate, { month: 'short', day: 'numeric' })) + ', after you marked it canceled on ' + esc(day(r.canceledOn, { month: 'short', day: 'numeric' })) + '.</span><button class="btn btn-ghost btn-sm" type="button" data-rc-recancel>Got it</button></div>'
         : r.status === 'canceled' ? '<p class="fin-rc-canceled">' + Hub.icons.check + '<span>Marked canceled on ' + esc(day(r.canceledOn, { month: 'long', day: 'numeric', year: 'numeric' })) + '. It’s left out of the totals and “Coming up”, and you’ll see an alert here if it’s charged again.</span></p>' : '') +
@@ -297,6 +316,15 @@
       if (el.person) edit.person = el.person.value;
       act(r.id, 'edit', edit).then(function () { Hub.toast('Saved'); }).catch(function (err) { Hub.toast(err.message, true); });
     });
+    $$('[data-rc-group]', body).forEach(function (b) {
+      b.addEventListener('click', function () {
+        var g = b.getAttribute('data-rc-group');
+        if (g === groupOf(r)) return;
+        $$('[data-rc-group]', body).forEach(function (x) { x.disabled = true; });
+        act(r.id, 'group', { group: g }).then(function () { Hub.toast(r.status === 'detected' ? 'It’ll go under ' + groupLabel(g) + ' once confirmed' : 'Moved to ' + groupLabel(g)); })
+          .catch(function (e) { Hub.toast(e.message, true); openItem(r.id); });
+      });
+    });
     var seen = $('[data-rc-seen]', body);
     if (seen) seen.addEventListener('click', function () { act(r.id, 'price-ok').then(function () { Hub.toast('Got it'); }).catch(function (e) { Hub.toast(e.message, true); }); });
     var ig = $('[data-rc-ignore]', body);
@@ -320,9 +348,9 @@
     var m = document.createElement('div');
     m.className = 'hub-modal';
     var cats = Fin.data.categories || [];
-    m.innerHTML = '<div class="hub-modal-box cal-form" role="dialog" aria-modal="true" aria-labelledby="rc-title"><h3 id="rc-title">Add a bill or income</h3>' +
+    m.innerHTML = '<div class="hub-modal-box cal-form" role="dialog" aria-modal="true" aria-labelledby="rc-title"><h3 id="rc-title">Add a subscription, bill or income</h3>' +
       '<p class="fin-muted">For anything regular that doesn’t show up on its own, like rent paid by check or lessons paid in cash. If it’s in your transactions, tap one of them and choose “Track as recurring” instead.</p><form novalidate>' +
-      '<div class="fin-seg" role="group" aria-label="Money in or out" data-dir-pick><button type="button" class="on" data-v="out">Money out</button><button type="button" data-v="in">Money in</button></div>' +
+      '<div class="fin-seg" role="group" aria-label="Shows under" data-dir-pick>' + GROUPS.map(function (g) { return '<button type="button" data-v="' + g[0] + '"' + (g[0] === 'bill' ? ' class="on"' : '') + '>' + g[1] + '</button>'; }).join('') + '</div>' +
       '<label class="field"><span>Name</span><input class="input" name="name" maxlength="60" placeholder="Piano lessons, rent, allowance…" /></label>' +
       '<div class="cf-row"><label class="field"><span>Amount</span><input class="input" name="amount" inputmode="decimal" placeholder="0.00" /></label>' +
       '<label class="field"><span>How often</span><select name="cadence">' + CADENCES.map(function (c) { return '<option value="' + c[0] + '"' + (c[0] === 'monthly' ? ' selected' : '') + '>' + c[1] + '</option>'; }).join('') + '</select></label></div>' +
@@ -330,10 +358,10 @@
       '<label class="field"><span>Category</span><select name="cat"><option value="">None</option>' + cats.filter(function (c) { return c.kind !== 'transfer'; }).map(function (c) { return '<option value="' + esc(c.id) + '">' + esc(c.name) + '</option>'; }).join('') + '</select></label>' +
       '<p class="cf-error" role="alert" hidden></p>' +
       '<div class="hub-modal-actions"><button class="btn btn-ghost" type="button" data-cancel>Cancel</button><button class="btn btn-primary" type="submit">Add</button></div></form></div>';
-    var form = $('form', m), el = form.elements, dir = 'out';
+    var form = $('form', m), el = form.elements, group = 'bill';
     $('[data-dir-pick]', m).addEventListener('click', function (e) {
       var b = e.target.closest('[data-v]'); if (!b) return;
-      dir = b.getAttribute('data-v');
+      group = b.getAttribute('data-v');
       $$('[data-v]', m).forEach(function (x) { x.classList.toggle('on', x === b); });
     });
     function close() { m.remove(); document.removeEventListener('keydown', onKey); }
@@ -347,7 +375,7 @@
       if (!el.name.value.trim()) { err.textContent = 'Give it a name.'; err.hidden = false; return; }
       if (!amount || isNaN(amount)) { err.textContent = 'Enter the amount, like 120.'; err.hidden = false; return; }
       var btn = $('[type=submit]', m); btn.disabled = true;
-      Fin.save('fin-recurring', { body: { action: 'add', dir: dir, name: el.name.value, amount: amount, cadence: el.cadence.value, nextDate: el.nextDate.value, cat: el.cat.value } })
+      Fin.save('fin-recurring', { body: { action: 'add', group: group, dir: group === 'income' ? 'in' : 'out', name: el.name.value, amount: amount, cadence: el.cadence.value, nextDate: el.nextDate.value, cat: el.cat.value } })
         .then(function () { close(); Hub.toast('Added'); })
         .catch(function (e2) { err.textContent = e2.message; err.hidden = false; btn.disabled = false; });
     });

@@ -383,7 +383,7 @@ function monthItem(g, m, base, today) {
 
 // Reads the last 14 months, finds the series and merges them into
 // state.recurring, keeping the family's decisions and edits.
-const USER_FIELDS = ['status', 'canceledOn', 'customName', 'customAmount', 'customCadence', 'person', 'note', 'priceSeen', 'pinned'];
+const USER_FIELDS = ['status', 'canceledOn', 'customName', 'customAmount', 'customCadence', 'customKind', 'person', 'note', 'priceSeen', 'pinned'];
 export async function scanRecurring() {
   const today = familyDay(), cur = today.slice(0, 7);
   const months = [];
@@ -471,6 +471,8 @@ function monthDue(r, today, end) {
 export function view(r, today) {
   const cadence = r.pattern === 'month' ? 'monthly' : r.customCadence || r.cadence;
   const v = { ...r, name: r.customName || r.name, amount: r.customAmount != null ? r.customAmount : r.amount, cadence };
+  // A charge the family moved between Subscriptions and Bills.
+  if (r.dir === 'out' && (r.customKind === 'subscription' || r.customKind === 'bill')) v.kind = r.customKind;
   delete v.txIds; delete v.gk;
   if (r.pattern === 'month') {
     if (r.thisMonthKey !== today.slice(0, 7)) { v.thisMonth = 0; v.thisMonthCount = 0; }
@@ -529,7 +531,8 @@ export function upcoming(state, viewer, days = 30) {
 }
 
 /* ---------- the family's changes ---------- */
-// input: { action: confirm|ignore|cancel|restore|edit|add|delete|price-ok, id, ...fields }
+// input: { action: confirm|ignore|cancel|restore|edit|group|add|delete|price-ok, id, ...fields }
+// group (with add, edit or the group action): subscription | bill | income.
 export function changeRecurring(input, state, viewer) {
   input = input || {};
   const cats = new Set((state.categories || []).map(c => c.id));
@@ -558,6 +561,22 @@ export function changeRecurring(input, state, viewer) {
     }
     if (f.note !== undefined) r.note = String(f.note || '').slice(0, 300) || undefined;
     if (f.cat !== undefined && r.status === 'manual') r.cat = cats.has(f.cat) ? f.cat : null;
+    // Which list it shows under. Money coming in is Income and a charge is a
+    // subscription or a bill; only one added by hand can switch between the
+    // two (its direction was typed, not seen on a statement).
+    if (f.group !== undefined) {
+      if (!['subscription', 'bill', 'income'].includes(f.group)) throw fail(400, 'Pick Subscriptions, Bills or Income.');
+      const dir = f.group === 'income' ? 'in' : 'out';
+      if (dir !== r.dir) {
+        if (r.status !== 'manual') throw fail(400, r.dir === 'in' ? 'This is money coming in, so it stays under Income.' : 'This is money going out, so it can be a subscription or a bill, not income.');
+        r.dir = dir;
+        if (dir === 'in') delete r.canceledOn;
+      }
+      if (dir === 'out') {
+        const found = r.status === 'manual' ? kindOf({ ...r, dir: 'out' }) : r.kind;
+        r.customKind = f.group === found ? undefined : f.group;
+      } else delete r.customKind;
+    }
   };
   return updateState(s => {
     s.recurring = s.recurring || [];
@@ -565,7 +584,7 @@ export function changeRecurring(input, state, viewer) {
       const dir = input.dir === 'in' ? 'in' : 'out';
       const r = { id: 'rc_' + randomId(10), status: 'manual', key: null, dir, cat: null, acct: null, count: 0, createdBy: viewer };
       if (!String(input.name || '').trim()) throw fail(400, 'Give it a name.');
-      clean(r, { name: input.name, amount: input.amount, cadence: input.cadence || 'monthly', nextDate: input.nextDate || today, cat: input.cat });
+      clean(r, { name: input.name, amount: input.amount, cadence: input.cadence || 'monthly', nextDate: input.nextDate || today, cat: input.cat, group: input.group });
       r.kind = kindOf(r);
       r.days = MONTH_STEPS[r.cadence] ? [dom(r.nextDate)] : null;
       s.recurring.push(r);
@@ -587,6 +606,12 @@ export function changeRecurring(input, state, viewer) {
       // recurring": found again, to confirm.
       case 'restore': r.status = r.status === 'canceled' ? 'confirmed' : 'detected'; delete r.canceledOn; break;
       case 'price-ok': if (r.priceChange) r.priceSeen = r.priceChange.date; break;
+      // Move between Subscriptions, Bills and Income. Unlike edit, this
+      // doesn't confirm a found item: it just changes where it would go.
+      case 'group':
+        clean(r, { group: input.group });
+        if (r.status === 'manual') r.kind = kindOf(r);
+        break;
       case 'delete':
         if (r.status !== 'manual') throw fail(400, 'Only ones you added can be deleted. Use “Not recurring” instead.');
         s.recurring = s.recurring.filter(x => x.id !== r.id);

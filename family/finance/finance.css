@@ -127,6 +127,7 @@
 .fin-seg button + button { border-left: 1px solid var(--line); }
 .fin-seg button:hover { color: var(--text); }
 .fin-seg button.on { background: var(--text); color: var(--bg); }
+.fin-seg button:disabled:not(.on) { opacity: 0.4; cursor: not-allowed; color: var(--text-soft); }
 
 /* Drop-down menus (Fin.menu): "Showing: Everyone" (whose accounts) and the
    Reports picker. Then the hide-amounts button. */
@@ -428,6 +429,10 @@
 .fin-tx-amt.is-in { color: var(--fin-good); }
 .fin-tx-amt.is-muted { color: var(--text-muted); font-weight: 500; }
 .fin-tag--review { border-color: color-mix(in srgb, var(--accent) 50%, transparent); color: var(--accent); }
+/* Transactions: what the category review is for, and the drawer's note. */
+.fin-review-help { display: grid; gap: 0.35rem; padding: 0.8rem 1rem; border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line)); border-radius: 12px; background: color-mix(in srgb, var(--accent) 6%, var(--hub-surface)); font-size: 0.92rem; max-width: 760px; }
+.fin-review-help .fin-muted { font-size: 0.86rem; }
+.fin-cat-hint { margin-top: -0.35rem; font-size: 0.82rem; }
 .fin-note-dot { display: inline-grid; color: var(--text-muted); }
 .fin-note-dot svg { width: 13px; height: 13px; }
 .fin-tx-quick { display: flex; gap: 0.5rem; padding: 0 0 0.75rem; flex-wrap: wrap; }
@@ -498,6 +503,9 @@
 .fin-rc-canceled { display: flex; gap: 0.55rem; align-items: flex-start; padding: 0.7rem 0.85rem; border-radius: 12px; background: var(--bg-alt); font-size: 0.88rem; color: var(--text-soft); }
 .fin-rc-canceled svg { width: 15px; height: 15px; flex: none; margin-top: 0.15rem; color: var(--fin-good); }
 .fin-alert--up .fin-alert-main svg { color: var(--hub-danger); }
+/* Recurring drawer: "Shows under" Subscriptions | Bills | Income. */
+.fin-rc-group { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem 0.75rem; }
+.fin-rc-group-hint { flex-basis: 100%; font-size: 0.82rem; }
 .fin-rc-price { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; justify-content: space-between; padding: 0.7rem 0.85rem; border-radius: 12px; background: color-mix(in srgb, var(--fin-bad) 9%, var(--hub-surface)); font-size: 0.9rem; font-weight: 600; }
 /* A changing bill's last months, as small bars. */
 .fin-rc-hist ul { list-style: none; display: grid; gap: 0.35rem; margin-top: 0.45rem; }

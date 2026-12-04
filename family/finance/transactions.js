@@ -1,6 +1,6 @@
 /* ============================================================
    Finance > Transactions: a month at a time, grouped by day, with
-   search and filters, a "Needs review" queue for anything sorted by
+   search and filters, a "Review categories" queue for anything sorted by
    Claude or not sorted at all, a drawer per transaction (category,
    "always" rule, note, hide), hand-added transactions for hand-kept
    accounts, and CSV export.
@@ -48,6 +48,28 @@
     return Object.keys(count).sort(function (a, b) { return count[b] - count[a]; }).map(catOf).filter(Boolean).slice(0, n);
   }
 
+  /* ---------- the review queue, explained ----------
+     A transaction waits here when its category is a guess or missing
+     (api/_family/finance/categorize.js): Claude's answer, the bank's
+     low-confidence one, nothing at all, or a payment app or check, which
+     never stops asking since one name covers many things. Picking or
+     confirming a category teaches the merchant: its future transactions
+     go there by themselves (transactions.js editTransactions). */
+  var GENERIC = /\b(venmo|zelle|paypal|cash ?app|square cash|apple cash|check|cheque|atm|withdrawal|deposit|transfer|xfer)\b/i;
+  function generic(t) { return GENERIC.test((t.raw || '') + ' ' + (t.name || '')); }
+  function reviewReason(t) {
+    if (!t.cat) return 'No category yet';
+    if (generic(t)) return 'Payment app or check';
+    return { ai: 'Claude’s guess', plaid: 'The bank’s guess' }[t.catSrc] || 'A guess';
+  }
+  function reviewHelp(n) {
+    return '<div class="fin-review-help">' +
+      '<p><b>Is the category right?</b> ' + (n ? Hub.plural(n, 'transaction') + ' here ' + (n === 1 ? 'has' : 'have') + ' a category that was guessed (by Claude or your bank), or none yet.' : '') +
+        ' Pick the right one, or tap “Looks right” if the guess is fine. Nothing else about them changes.</p>' +
+      '<p class="fin-muted">Your answer is remembered for that merchant: its future transactions are sorted the same way without asking, and any others from it here are sorted too. Payment apps and checks (Venmo, Zelle…) keep asking, since one name covers many things.</p>' +
+    '</div>';
+  }
+
   function load(m) {
     if (cache[m]) return Promise.resolve(cache[m]);
     return Hub.api('fin-transactions', { query: { month: m } }).then(function (d) { cache[m] = d.transactions; return d.transactions; });
@@ -81,13 +103,13 @@
     var a = acctOf(t.acct), c = catOf(t.cat);
     var sub = [c ? c.name : 'Uncategorized', acctName(a)].join(' · ');
     var flags = (t.pending ? '<span class="fin-tag">Pending</span>' : '') +
-      (t.reviewed === false ? '<span class="fin-tag fin-tag--review">Review</span>' : '') +
+      (t.reviewed === false ? '<span class="fin-tag fin-tag--review">' + esc(f.review ? reviewReason(t) : 'Review') + '</span>' : '') +
       (t.hidden ? '<span class="fin-tag">Hidden</span>' : '') +
       (t.note ? '<span class="fin-note-dot" title="Has a note">' + Hub.icons.quote + '</span>' : '');
     var amtCls = 'fin-tx-amt' + (t.amt > 0 ? ' is-in' : '') + (isTransfer(t) || t.hidden ? ' is-muted' : '');
     var quick = f.review
       ? '<span class="fin-tx-quick"><select class="fin-quick-cat" data-quick-cat="' + esc(t.id) + '" aria-label="Category for ' + esc(t.name) + '">' + catOptions(t.cat, 'Pick a category') + '</select>' +
-        '<button class="btn btn-ghost btn-sm" type="button" data-ok="' + esc(t.id) + '"' + (t.cat ? '' : ' disabled') + '>' + Hub.icons.check + 'Looks right</button></span>'
+        '<button class="btn btn-ghost btn-sm" type="button" data-ok="' + esc(t.id) + '" title="The category is right: keep it, and remember it for this merchant"' + (t.cat ? '' : ' disabled') + '>' + Hub.icons.check + 'Looks right</button></span>'
       : '';
     return '<li class="fin-tx-li' + (queue[t.id] ? ' is-done' : '') + '"><button class="fin-tx" type="button" data-tx="' + esc(t.id) + '" data-month="' + esc(t.month || month) + '">' +
       Fin.catIcon(t.cat) +
@@ -108,12 +130,12 @@
     var oldest = shift(Fin.data.today.slice(0, 7), -24);
     view.innerHTML =
       '<div class="fin-tx-bar">' +
-        (f.review ? '<div class="fin-month"><strong>Needs review</strong><span class="fin-muted">the last three months</span></div>'
+        (f.review ? '<div class="fin-month"><strong>Check categories</strong><span class="fin-muted">the last three months</span></div>'
           : '<div class="fin-month"><button class="btn btn-ghost btn-icon" type="button" data-month-step="-1" aria-label="Previous month"' + (month <= oldest ? ' disabled' : '') + '>' + Hub.icons.left + '</button>' +
             '<strong>' + esc(monthLabel(month)) + '</strong>' +
             '<button class="btn btn-ghost btn-icon" type="button" data-month-step="1" aria-label="Next month"' + (month >= Fin.data.today.slice(0, 7) ? ' disabled' : '') + '>' + Hub.icons.right + '</button></div>') +
         '<div class="fin-tx-actions">' +
-          '<button class="chip' + (f.review ? ' on' : '') + '" type="button" data-review>Needs review' + (Fin.data.toReview ? ' (' + Fin.data.toReview + ')' : '') + '</button>' +
+          '<button class="chip' + (f.review ? ' on' : '') + '" type="button" data-review>Review categories' + (Fin.data.toReview ? ' (' + Fin.data.toReview + ')' : '') + '</button>' +
           // Phones show just the icons (finance.css); the aria-labels name them.
           (manual.length ? '<button class="btn btn-ghost btn-sm" type="button" data-add-tx aria-label="Add a transaction">' + Hub.icons.plus + '<span class="fin-btn-text">Add</span></button>' : '') +
           '<button class="btn btn-ghost btn-sm" type="button" data-export aria-label="Export to a spreadsheet">' + DOWNLOAD + '<span class="fin-btn-text">Export</span></button>' +
@@ -152,7 +174,7 @@
     var counted = shown.filter(function (t) { return !isTransfer(t) && !t.hidden && !t.pending; });
     var inn = counted.filter(function (t) { return t.amt > 0; }).reduce(function (m, t) { return m + t.amt; }, 0);
     var out = counted.filter(function (t) { return t.amt < 0; }).reduce(function (m, t) { return m - t.amt; }, 0);
-    $('[data-totals]', view).innerHTML = f.review ? '<span class="fin-muted">' + Hub.plural(shown.length, 'transaction') + ' to look over. Pick a category, or tap “Looks right”. Each answer is remembered for that merchant.</span>'
+    $('[data-totals]', view).innerHTML = f.review ? reviewHelp(shown.length)
       : '<div class="fin-split"><span>In <b>' + Fin.amt(inn) + '</b></span><span>Out <b>' + Fin.amt(out) + '</b></span><span>Net <b>' + Fin.amt(inn - out, { sign: true }) + '</b></span>' +
         '<span class="fin-muted fin-tx-note">Transfers, pending and hidden aren’t counted.</span></div>';
     var box = $('[data-list]', view);
@@ -212,7 +234,9 @@
         '<span class="fin-muted">' + esc(dayLabel(t.date)) + (t.date !== Fin.data.today ? ', ' + esc(t.date.slice(0, 4)) : '') + ' · ' + esc(acctName(a)) + '</span></div>' +
       '<form class="fin-tx-form" data-txform>' +
         '<label class="field"><span>Category</span><select name="cat">' + catOptions(t.cat, 'Uncategorized', true) + '</select></label>' +
-        '<label class="cf-check"><input type="checkbox" name="rule" /> <span data-rule-label>Always put ' + esc(name) + ' here</span></label>' +
+        '<p class="fin-muted fin-cat-hint">' + (generic(t) ? 'Payment apps and checks cover lots of different things, so each one is asked about on its own.'
+          : 'Changing it also sorts ' + esc(name) + '’s future transactions the same way. Ones already sorted stay put, unless you tick the box below.') + '</p>' +
+        '<label class="cf-check"><input type="checkbox" name="rule" /> <span data-rule-label>Always put ' + esc(name) + ' here, and move its last 6 months too</span></label>' +
         '<label class="field"><span>Note</span><textarea name="note" rows="2" maxlength="500" placeholder="Optional">' + esc(t.note || '') + '</textarea></label>' +
         '<label class="cf-check"><input type="checkbox" name="hidden"' + (t.hidden ? ' checked' : '') + ' /> Leave out of totals and reports</label>' +
         // One button: saves any change, and marks a transaction waiting for
@@ -283,7 +307,7 @@
     queue = {};
     return Hub.api('fin-tx-edit', { body: { edits: edits } }).then(function (data) {
       Fin.invalidateTx(); Fin.apply(data);
-      Hub.toast(Hub.plural(edits.length, 'transaction') + ' saved' + alsoSorted(data));
+      Hub.toast(Hub.plural(edits.length, 'transaction') + ' saved and remembered for next time' + alsoSorted(data));
     }).catch(function (e) { Hub.toast(e.message, true); Fin.rerender(); });
   }
   window.addEventListener('beforeunload', function () { if (Object.keys(queue).length) flush(); });

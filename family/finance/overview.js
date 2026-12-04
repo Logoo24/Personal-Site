@@ -129,7 +129,7 @@
     if (reconnect.length) out.push('<button class="fin-alert fin-alert--bad" type="button" data-alert="accounts">' + Hub.icons.bank + '<span>' +
       esc(reconnect.map(function (i) { return i.inst; }).join(', ')) + (reconnect.length === 1 ? ' needs' : ' need') + ' you to sign in again</span>' + Hub.icons.right + '</button>');
     if (F.data.toReview) out.push('<button class="fin-alert" type="button" data-alert="review">' + Hub.icons.sparkle + '<span>' +
-      Hub.plural(F.data.toReview, 'transaction') + ' to look over</span>' + Hub.icons.right + '</button>');
+      Hub.plural(F.data.toReview, 'transaction') + (F.data.toReview === 1 ? ' needs' : ' need') + ' a category checked</span>' + Hub.icons.right + '</button>');
     // A monthly nudge for the viewer's own credit score, once they've started tracking it.
     var mine = (F.data.credit || []).filter(function (c) { return c.person === F.data.viewer.email; });
     var last = mine[mine.length - 1];
